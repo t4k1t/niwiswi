@@ -4,6 +4,7 @@ use serde::Deserialize;
 use std::cmp::min;
 use std::env;
 
+#[allow(non_snake_case)]
 #[derive(Debug, Deserialize)]
 pub struct WindowContainer {
     pub Windows: Vec<Window>,
