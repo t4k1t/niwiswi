@@ -46,35 +46,32 @@ fn main() {
     let mut max_len_title = 0;
     let mut max_len_app_id = 0;
 
-    match &window_response {
-        Ok(resp) => {
-            let ser = serde_json::to_string(&resp);
-            let des: WindowContainer = serde_json::from_str(&ser.unwrap()).unwrap();
+    if let Ok(resp) = &window_response {
+        let ser = serde_json::to_string(&resp);
+        let des: WindowContainer = serde_json::from_str(&ser.unwrap()).unwrap();
 
-            for win in &des.Windows {
-                let len_win_id = &win.id.checked_ilog10().unwrap_or(0) + 1;
-                if len_win_id > max_len_win_id {
-                    max_len_win_id = len_win_id;
-                }
-
-                let len_title = &win.title.clone().unwrap_or("".to_string()).chars().count();
-                if *len_title > max_len_title {
-                    max_len_title = *len_title;
-                }
-
-                let len_app_id = &win.app_id.clone().unwrap_or("".to_string()).chars().count();
-                if *len_app_id > max_len_app_id {
-                    max_len_app_id = *len_app_id;
-                }
-
-                windows.push(Switchable {
-                    window_id: win.id.to_string(),
-                    title: win.title.clone().unwrap_or(String::from("")),
-                    app_id: win.app_id.clone().unwrap_or(String::from("")),
-                });
+        for win in &des.Windows {
+            let len_win_id = &win.id.checked_ilog10().unwrap_or(0) + 1;
+            if len_win_id > max_len_win_id {
+                max_len_win_id = len_win_id;
             }
+
+            let len_title = &win.title.clone().unwrap_or("".to_string()).chars().count();
+            if *len_title > max_len_title {
+                max_len_title = *len_title;
+            }
+
+            let len_app_id = &win.app_id.clone().unwrap_or("".to_string()).chars().count();
+            if *len_app_id > max_len_app_id {
+                max_len_app_id = *len_app_id;
+            }
+
+            windows.push(Switchable {
+                window_id: win.id.to_string(),
+                title: win.title.clone().unwrap_or(String::from("")),
+                app_id: win.app_id.clone().unwrap_or(String::from("")),
+            });
         }
-        Err(_) => {}
     }
     for window in windows.iter() {
         println!(
