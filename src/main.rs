@@ -4,6 +4,8 @@ use serde::Deserialize;
 use std::cmp::min;
 use std::env;
 
+const SEPARATOR: &str = "‖";
+
 #[allow(non_snake_case)]
 #[derive(Debug, Deserialize)]
 pub struct WindowContainer {
@@ -75,14 +77,15 @@ fn main() {
     }
     for window in windows.iter() {
         println!(
-            "{} | {} | {}",
-            format!(
+            "{} {separator} {} {separator} {}",
+            format_args!(
                 "{:>width$}",
                 window.window_id,
                 width = max_len_win_id as usize
             ),
             right_pad(&window.title, min(max_len_title, max_len_conf)),
-            right_pad(&window.app_id, min(max_len_app_id, max_len_conf))
+            right_pad(&window.app_id, min(max_len_app_id, max_len_conf)),
+            separator = SEPARATOR,
         );
     }
 }
