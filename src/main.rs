@@ -1,10 +1,11 @@
+use clap::{Arg, Command};
 use niri_ipc::socket::Socket;
 use niri_ipc::{Request, Window};
 use serde::Deserialize;
 use std::cmp::min;
 use std::env;
 
-const SEPARATOR: &str = "‖";
+const SEPARATOR: &str = "󰇝";
 
 #[allow(non_snake_case)]
 #[derive(Debug, Deserialize)]
@@ -33,12 +34,7 @@ fn right_pad(s: &str, total_length: usize) -> String {
     padded_string
 }
 
-fn main() {
-    let max_len_conf = match env::var("NIRISWI_MAX_CHARS") {
-        Ok(value) => value.parse::<usize>().unwrap(),
-        Err(_) => 120,
-    };
-
+fn list_windows(max_len_conf: usize) {
     let mut my_socket = Socket::connect().unwrap();
     let window_request = Request::Windows;
     let window_response = my_socket.send(window_request).unwrap();
@@ -87,5 +83,32 @@ fn main() {
             right_pad(&window.app_id, min(max_len_app_id, max_len_conf)),
             separator = SEPARATOR,
         );
+    }
+}
+
+fn main() {
+    let mut cmd = Command::new("niwiswi")
+        .about("Window switcher for niri")
+        .arg(
+            Arg::new("list")
+                .long("list")
+                .short('l')
+                .help("List windows for dmenu-like tools")
+                .action(clap::ArgAction::SetTrue),
+        );
+    let matches = cmd.clone().get_matches();
+
+    let max_len_conf = match env::var("NIRISWI_MAX_CHARS") {
+        Ok(value) => value.parse::<usize>().unwrap(),
+        Err(_) => 120,
+    };
+
+    if matches.get_flag("list") {
+        list_windows(max_len_conf);
+    } else {
+        // TODO: Open GUI
+        cmd.print_help().unwrap();
+        println!();
+        std::process::exit(0);
     }
 }
