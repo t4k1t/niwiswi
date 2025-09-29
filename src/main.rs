@@ -2,7 +2,7 @@ use clap::{Arg, Command};
 use gtk::prelude::*;
 use gtk::{Application, ApplicationWindow, EventControllerKey, Label, ListBox, ListBoxRow};
 use niri_ipc::socket::Socket;
-use niri_ipc::{Request, Window};
+use niri_ipc::{Action, Request, Window};
 use serde::Deserialize;
 use std::cmp::min;
 use std::env;
@@ -19,7 +19,7 @@ pub struct WindowContainer {
 
 #[derive(Debug, Deserialize)]
 pub struct Switchable {
-    pub window_id: String,
+    pub window_id: u64,
     pub title: String,
     pub app_id: String,
 }
@@ -51,7 +51,7 @@ fn fetch_switchable_windows() -> Vec<Switchable> {
 
         for win in &des.Windows {
             windows.push(Switchable {
-                window_id: win.id.to_string(),
+                window_id: win.id,
                 title: win.title.clone().unwrap_or(String::from("")),
                 app_id: win.app_id.clone().unwrap_or(String::from("")),
             });
@@ -68,7 +68,7 @@ fn list_windows(max_len_conf: usize) {
     let mut max_len_app_id = 0;
 
     for win in &windows {
-        let len_win_id = win.window_id.chars().count();
+        let len_win_id = win.window_id.to_string().chars().count();
         if len_win_id > max_len_win_id {
             max_len_win_id = len_win_id;
         }
@@ -87,7 +87,11 @@ fn list_windows(max_len_conf: usize) {
     for window in windows.iter() {
         println!(
             "{} {separator} {} {separator} {}",
-            format_args!("{:>width$}", window.window_id, width = { max_len_win_id }),
+            format_args!(
+                "{:>width$}",
+                window.window_id.to_string(),
+                width = { max_len_win_id }
+            ),
             right_pad(&window.title, min(max_len_title, max_len_conf)),
             right_pad(&window.app_id, min(max_len_app_id, max_len_conf)),
             separator = SEPARATOR,
@@ -101,7 +105,7 @@ fn get_windows() -> Vec<Switchable> {
 
 fn create_window_row(win: &Switchable) -> ListBoxRow {
     let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let id_label = Label::new(Some(&win.window_id));
+    let id_label = Label::new(Some(&win.window_id.to_string()));
     let title_label = Label::new(Some(&win.title));
     let appid_label = Label::new(Some(&win.app_id));
     hbox.append(&id_label);
@@ -141,10 +145,9 @@ fn setup_row_activated_handler(
     listbox.connect_row_activated(move |_, row| {
         let idx = row.index() as usize;
         if let Some(win) = switchable_windows_rc.get(idx) {
-            println!(
-                "Selected: {} {} {} {} {}",
-                win.window_id, SEPARATOR, win.title, SEPARATOR, win.app_id
-            );
+            if let Ok(mut my_socket) = Socket::connect() {
+                let _ = my_socket.send(Request::Action(Action::FocusWindow { id: win.window_id }));
+            }
             main_window_rc.close();
         }
     });
