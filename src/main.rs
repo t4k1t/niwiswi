@@ -43,21 +43,36 @@ fn fetch_switchable_windows() -> Vec<Switchable> {
     let window_request = Request::Windows;
     let window_response = my_socket.send(window_request).unwrap();
 
-    let mut windows: Vec<Switchable> = vec![];
+    let mut windows: Vec<Window> = vec![];
 
     if let Ok(resp) = &window_response {
         let ser = serde_json::to_string(&resp);
         let des: WindowContainer = serde_json::from_str(&ser.unwrap()).unwrap();
-
-        for win in &des.Windows {
-            windows.push(Switchable {
-                window_id: win.id,
-                title: win.title.clone().unwrap_or(String::from("")),
-                app_id: win.app_id.clone().unwrap_or(String::from("")),
-            });
-        }
+        windows = des.Windows;
     }
+
+    // Sort windows by pos_in_scrolling_layout (column, row), None goes last
+    windows.sort_by(|a, b| {
+        match (
+            &a.layout.pos_in_scrolling_layout,
+            &b.layout.pos_in_scrolling_layout,
+        ) {
+            (Some((col_a, row_a)), Some((col_b, row_b))) => (col_a, row_a).cmp(&(col_b, row_b)),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+    });
+
+    // Map to Switchable
     windows
+        .into_iter()
+        .map(|win| Switchable {
+            window_id: win.id,
+            title: win.title.unwrap_or(String::from("")),
+            app_id: win.app_id.unwrap_or(String::from("")),
+        })
+        .collect()
 }
 
 fn list_windows(max_len_conf: usize) {
