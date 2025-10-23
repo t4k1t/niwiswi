@@ -1,0 +1,42 @@
+use crate::types::{FetchError, Switchable, WindowContainer};
+use niri_ipc::socket::Socket;
+use niri_ipc::{Request, Window};
+
+pub fn fetch_switchable_windows() -> Result<Vec<Switchable>, FetchError> {
+    let mut my_socket = Socket::connect().map_err(|_| FetchError::IpcUnavailable)?;
+    let window_request = Request::Windows;
+    let window_response = my_socket
+        .send(window_request)
+        .map_err(|_| FetchError::Other(()))?;
+
+    let mut windows: Vec<Window> = vec![];
+
+    if let Ok(resp) = &window_response {
+        let ser = serde_json::to_string(&resp).map_err(|_| FetchError::Other(()))?;
+        let des: WindowContainer = serde_json::from_str(&ser).map_err(|_| FetchError::Other(()))?;
+        windows = des.Windows;
+    }
+
+    // Sort windows by pos_in_scrolling_layout (column, row), None goes last
+    windows.sort_by(|a, b| {
+        match (
+            &a.layout.pos_in_scrolling_layout,
+            &b.layout.pos_in_scrolling_layout,
+        ) {
+            (Some((col_a, row_a)), Some((col_b, row_b))) => (col_a, row_a).cmp(&(col_b, row_b)),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        }
+    });
+
+    // Map to Switchable
+    Ok(windows
+        .into_iter()
+        .map(|win| Switchable {
+            window_id: win.id,
+            title: win.title.unwrap_or(String::from("")),
+            app_id: win.app_id.unwrap_or(String::from("")),
+        })
+        .collect())
+}
