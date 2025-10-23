@@ -11,6 +11,12 @@ use std::rc::Rc;
 const SEPARATOR: &str = "󰇝";
 const DEFAULT_MAX_CHARS: usize = 120;
 
+#[derive(Debug)]
+enum FetchError {
+    IpcUnavailable,
+    Other(()),
+}
+
 #[allow(non_snake_case)]
 #[derive(Debug, Deserialize)]
 pub struct WindowContainer {
@@ -38,16 +44,18 @@ fn right_pad(s: &str, total_length: usize) -> String {
     padded_string
 }
 
-fn fetch_switchable_windows() -> Vec<Switchable> {
-    let mut my_socket = Socket::connect().unwrap();
+fn fetch_switchable_windows() -> Result<Vec<Switchable>, FetchError> {
+    let mut my_socket = Socket::connect().map_err(|_| FetchError::IpcUnavailable)?;
     let window_request = Request::Windows;
-    let window_response = my_socket.send(window_request).unwrap();
+    let window_response = my_socket
+        .send(window_request)
+        .map_err(|_| FetchError::Other(()))?;
 
     let mut windows: Vec<Window> = vec![];
 
     if let Ok(resp) = &window_response {
-        let ser = serde_json::to_string(&resp);
-        let des: WindowContainer = serde_json::from_str(&ser.unwrap()).unwrap();
+        let ser = serde_json::to_string(&resp).map_err(|_| FetchError::Other(()))?;
+        let des: WindowContainer = serde_json::from_str(&ser).map_err(|_| FetchError::Other(()))?;
         windows = des.Windows;
     }
 
@@ -65,57 +73,60 @@ fn fetch_switchable_windows() -> Vec<Switchable> {
     });
 
     // Map to Switchable
-    windows
+    Ok(windows
         .into_iter()
         .map(|win| Switchable {
             window_id: win.id,
             title: win.title.unwrap_or(String::from("")),
             app_id: win.app_id.unwrap_or(String::from("")),
         })
-        .collect()
+        .collect())
 }
 
 fn list_windows(max_len_conf: usize) {
-    let windows = fetch_switchable_windows();
-
-    let mut max_len_win_id = 0;
-    let mut max_len_title = 0;
-    let mut max_len_app_id = 0;
-
-    for win in &windows {
-        let len_win_id = win.window_id.to_string().chars().count();
-        if len_win_id > max_len_win_id {
-            max_len_win_id = len_win_id;
+    match fetch_switchable_windows() {
+        Err(FetchError::IpcUnavailable) => {
+            eprintln!(
+                "Error: Could not connect to niri IPC. Are you running inside a niri session?"
+            );
         }
-
-        let len_title = win.title.chars().count();
-        if len_title > max_len_title {
-            max_len_title = len_title;
+        Err(e) => {
+            eprintln!("Error fetching windows: {:?}", e);
         }
+        Ok(windows) => {
+            if windows.is_empty() {
+                println!("No windows found.");
+                return;
+            }
 
-        let len_app_id = win.app_id.chars().count();
-        if len_app_id > max_len_app_id {
-            max_len_app_id = len_app_id;
+            // Use iterators and fold to compute max lengths in a single pass
+            let (max_len_win_id, max_len_title, max_len_app_id) =
+                windows.iter().fold((0, 0, 0), |(id, title, app), win| {
+                    (
+                        id.max(win.window_id.to_string().chars().count()),
+                        title.max(win.title.chars().count()),
+                        app.max(win.app_id.chars().count()),
+                    )
+                });
+
+            let max_title = min(max_len_title, max_len_conf);
+            let max_app_id = min(max_len_app_id, max_len_conf);
+
+            for window in &windows {
+                let win_id = format!("{:>width$}", window.window_id, width = max_len_win_id);
+                let title = right_pad(&window.title, max_title);
+                let app_id = right_pad(&window.app_id, max_app_id);
+
+                println!(
+                    "{win_id} {sep} {title} {sep} {app_id}",
+                    win_id = win_id,
+                    sep = SEPARATOR,
+                    title = title,
+                    app_id = app_id
+                );
+            }
         }
     }
-
-    for window in windows.iter() {
-        println!(
-            "{} {separator} {} {separator} {}",
-            format_args!(
-                "{:>width$}",
-                window.window_id.to_string(),
-                width = { max_len_win_id }
-            ),
-            right_pad(&window.title, min(max_len_title, max_len_conf)),
-            right_pad(&window.app_id, min(max_len_app_id, max_len_conf)),
-            separator = SEPARATOR,
-        );
-    }
-}
-
-fn get_windows() -> Vec<Switchable> {
-    fetch_switchable_windows()
 }
 
 fn create_window_row(win: &Switchable) -> ListBoxRow {
@@ -152,32 +163,96 @@ fn create_window_listbox(switchable_windows_rc: &Rc<Vec<Switchable>>) -> ListBox
     listbox
 }
 
-fn setup_row_activated_handler(
-    listbox: &ListBox,
-    switchable_windows_rc: Rc<Vec<Switchable>>,
-    main_window_rc: Rc<ApplicationWindow>,
-) {
-    listbox.connect_row_activated(move |_, row| {
-        let idx = row.index() as usize;
-        if let Some(win) = switchable_windows_rc.get(idx) {
-            if let Ok(mut my_socket) = Socket::connect() {
-                let _ = my_socket.send(Request::Action(Action::FocusWindow { id: win.window_id }));
-            }
-            main_window_rc.close();
-        }
-    });
+fn show_error_dialog(parent: &ApplicationWindow, message: &str) {
+    let alert = gtk::AlertDialog::builder()
+        .message(message)
+        .modal(true)
+        .build();
+    alert.show(Some(parent));
 }
 
-fn setup_key_controller(main_window_rc: Rc<ApplicationWindow>) {
-    let key_controller = EventControllerKey::new();
-    let main_window_rc_key = main_window_rc.clone();
-    key_controller.connect_key_pressed(move |_, keyval, _, _| {
-        if keyval == gtk::gdk::Key::Escape {
-            main_window_rc_key.close();
+fn handle_listbox_key_press(
+    controller: &EventControllerKey,
+    keyval: gtk::gdk::Key,
+    switchable_windows: Rc<Vec<Switchable>>,
+    main_window: Rc<ApplicationWindow>,
+) -> gtk::glib::Propagation {
+    match keyval {
+        gtk::gdk::Key::Return => {
+            if let Some(widget) = controller.widget()
+                && let Some(list_box) = widget.downcast_ref::<ListBox>()
+                && let Some(row) = list_box.selected_row()
+            {
+                let idx = row.index() as usize;
+                if let Some(win) = switchable_windows.get(idx) {
+                    if let Ok(mut my_socket) = Socket::connect() {
+                        let _ = my_socket
+                            .send(Request::Action(Action::FocusWindow { id: win.window_id }));
+                    }
+                    main_window.close();
+                }
+            }
+            gtk::glib::Propagation::Stop
         }
-        gtk::glib::Propagation::Proceed
+        gtk::gdk::Key::Escape => {
+            main_window.close();
+            gtk::glib::Propagation::Stop
+        }
+        _ => gtk::glib::Propagation::Proceed,
+    }
+}
+
+fn on_activate(app: &Application) {
+    let main_window_rc = create_main_window(app);
+
+    let windows = match fetch_switchable_windows() {
+        Err(FetchError::IpcUnavailable) => {
+            show_error_dialog(
+                &main_window_rc,
+                "Could not connect to niri IPC. Are you running inside a niri session?",
+            );
+            return;
+        }
+        Err(e) => {
+            show_error_dialog(&main_window_rc, &format!("Error fetching windows: {:?}", e));
+            return;
+        }
+        Ok(windows) => windows,
+    };
+
+    let switchable_windows_rc = Rc::new(windows);
+    let listbox = create_window_listbox(&switchable_windows_rc);
+
+    // Key controller for Enter/Escape
+    let key_controller = EventControllerKey::new();
+    let switchable_windows_rc_clone = switchable_windows_rc.clone();
+    let main_window_rc_clone = main_window_rc.clone();
+    key_controller.connect_key_pressed(move |controller, keyval, _, _| {
+        handle_listbox_key_press(
+            controller,
+            keyval,
+            switchable_windows_rc_clone.clone(),
+            main_window_rc_clone.clone(),
+        )
     });
-    main_window_rc.add_controller(key_controller);
+    listbox.add_controller(key_controller);
+
+    // Select first row and focus listbox
+    let listbox_clone = listbox.clone();
+    let main_window_clone = main_window_rc.clone();
+    gtk::glib::idle_add_local(move || {
+        if let Some(first_row) = listbox_clone
+            .first_child()
+            .and_then(|w| w.downcast::<ListBoxRow>().ok())
+        {
+            listbox_clone.select_row(Some(&first_row));
+        }
+        gtk::prelude::GtkWindowExt::set_focus(main_window_clone.as_ref(), Some(&listbox_clone));
+        gtk::glib::ControlFlow::Break
+    });
+
+    main_window_rc.set_child(Some(&listbox));
+    main_window_rc.present();
 }
 
 fn run_gtk_ui() {
@@ -185,31 +260,7 @@ fn run_gtk_ui() {
         .application_id("com.github.t4k1t.niwiswi")
         .build();
 
-    app.connect_activate(|app| {
-        let switchable_windows = get_windows();
-        let switchable_windows_rc = Rc::new(switchable_windows);
-        let main_window_rc = create_main_window(app);
-
-        let listbox = create_window_listbox(&switchable_windows_rc);
-        setup_row_activated_handler(
-            &listbox,
-            switchable_windows_rc.clone(),
-            main_window_rc.clone(),
-        );
-
-        let outer_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        outer_box.set_margin_top(8);
-        outer_box.set_margin_bottom(8);
-        outer_box.set_margin_start(8);
-        outer_box.set_margin_end(8);
-        outer_box.append(&listbox);
-
-        setup_key_controller(main_window_rc.clone());
-
-        main_window_rc.set_child(Some(&outer_box));
-        main_window_rc.set_visible(true);
-    });
-
+    app.connect_activate(on_activate);
     app.run();
 }
 
