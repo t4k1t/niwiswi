@@ -62,3 +62,33 @@ pub fn list_windows(max_len_conf: usize) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_right_pad_shorter() {
+        let s = "abc";
+        assert_eq!(right_pad(s, 5), "abc  ");
+    }
+
+    #[test]
+    fn test_right_pad_exact() {
+        let s = "hello";
+        assert_eq!(right_pad(s, 5), "hello");
+    }
+
+    #[test]
+    fn test_right_pad_longer() {
+        let s = "abcdef";
+        assert_eq!(right_pad(s, 4), "abcd");
+    }
+
+    #[test]
+    fn test_right_pad_unicode() {
+        let s = "a😀c";
+        assert_eq!(right_pad(s, 5), "a😀c  ");
+        assert_eq!(right_pad(s, 2), "a😀");
+    }
+}
