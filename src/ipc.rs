@@ -17,17 +17,20 @@ pub fn fetch_switchable_windows() -> Result<Vec<Switchable>, FetchError> {
         windows = des.Windows;
     }
 
-    // Sort windows by pos_in_scrolling_layout (column, row), None goes last
-    windows.sort_by(|a, b| {
-        match (
-            &a.layout.pos_in_scrolling_layout,
-            &b.layout.pos_in_scrolling_layout,
-        ) {
-            (Some((col_a, row_a)), Some((col_b, row_b))) => (col_a, row_a).cmp(&(col_b, row_b)),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
+    // Sort windows by workspace_id first, then by pos_in_scrolling_layout (column, row), None goes last
+    windows.sort_by(|a, b| match a.workspace_id.cmp(&b.workspace_id) {
+        std::cmp::Ordering::Equal => {
+            match (
+                &a.layout.pos_in_scrolling_layout,
+                &b.layout.pos_in_scrolling_layout,
+            ) {
+                (Some((col_a, row_a)), Some((col_b, row_b))) => (col_a, row_a).cmp(&(col_b, row_b)),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            }
         }
+        other => other,
     });
 
     // Map to Switchable
