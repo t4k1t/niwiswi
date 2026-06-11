@@ -54,7 +54,8 @@ fn load_css_provider(css_path: Option<&str>) -> gtk::CssProvider {
 
 pub fn create_window_row(win: &Switchable) -> gtk::ListBoxRow {
     let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let id_label = gtk::Label::new(Some(&win.window_id.to_string()));
+    // TODO: Get icons from the app_id or something
+    let id_label = gtk::Label::new(Some(""));
     let title_label = gtk::Label::new(Some(&win.title));
     let appid_label = gtk::Label::new(Some(&win.app_id));
     hbox.append(&id_label);
@@ -71,8 +72,7 @@ pub fn create_main_window(app: &gtk::Application) -> Rc<gtk::ApplicationWindow> 
     let main_window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Select a Window")
-        .default_width(400)
-        .default_height(300)
+        .default_height(100)
         .decorated(false)
         .build();
     Rc::new(main_window)
