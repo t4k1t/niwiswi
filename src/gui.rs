@@ -3,13 +3,22 @@ use crate::types::{FetchError, Switchable};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use log::warn;
+use niri_ipc::socket::Socket;
+use niri_ipc::{Action, Request};
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
 
 const FALLBACK_CSS: &str = "
-list {
-    padding: 8px;
+label {
+    padding: 4px;
+}
+.text-button {
+    border-radius: 0;
+    box-shadow: none;
+}
+.text-button .urgent {
+    color: red;
 }
 ";
 
@@ -52,22 +61,6 @@ fn load_css_provider(css_path: Option<&str>) -> gtk::CssProvider {
     provider
 }
 
-pub fn create_window_row(win: &Switchable) -> gtk::ListBoxRow {
-    let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    // TODO: Get icons from the app_id or something
-    let id_label = gtk::Label::new(Some(""));
-    let title_label = gtk::Label::new(Some(&win.title));
-    let appid_label = gtk::Label::new(Some(&win.app_id));
-    hbox.append(&id_label);
-    hbox.append(&title_label);
-    hbox.append(&appid_label);
-
-    let row = gtk::ListBoxRow::new();
-    row.set_child(Some(&hbox));
-    row.set_selectable(true);
-    row
-}
-
 pub fn create_main_window(app: &gtk::Application) -> Rc<gtk::ApplicationWindow> {
     let main_window = gtk::ApplicationWindow::builder()
         .application(app)
@@ -75,24 +68,96 @@ pub fn create_main_window(app: &gtk::Application) -> Rc<gtk::ApplicationWindow> 
         .default_height(100)
         .decorated(false)
         .build();
-    Rc::new(main_window)
+
+    let window_rc = Rc::new(main_window);
+    let app_rc = Rc::new(app.clone());
+
+    let control_key = gtk::EventControllerKey::new();
+    {
+        let window_rc = Rc::clone(&window_rc);
+        let app_rc = Rc::clone(&app_rc);
+        control_key.connect_key_pressed(move |_, key, _, _| {
+            if key == gdk::Key::Escape {
+                window_rc.close();
+                app_rc.quit();
+            }
+            glib::Propagation::Proceed
+        });
+    }
+    window_rc.add_controller(control_key);
+    window_rc.connect_close_request(move |_| {
+        app_rc.quit();
+        glib::Propagation::Proceed
+    });
+
+    window_rc
 }
 
-pub fn create_window_listbox(switchable_windows_rc: &Rc<Vec<Switchable>>) -> gtk::ListBox {
-    let listbox = gtk::ListBox::new();
-    listbox.set_selection_mode(gtk::SelectionMode::Single);
-    for win in switchable_windows_rc.iter() {
-        let row = create_window_row(win);
-        listbox.append(&row);
+pub fn create_buttons(
+    switchable_windows: &Rc<Vec<Switchable>>,
+    main_window: &Rc<gtk::ApplicationWindow>,
+) -> Option<gtk::Box> {
+    let button_row = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .build();
+
+    if switchable_windows.is_empty() {
+        button_row.append(&gtk::Label::new(Some("No open windows")));
+        return Some(button_row);
     }
-    if switchable_windows_rc.is_empty() {
-        let row = gtk::ListBoxRow::new();
-        let no_window_label = gtk::Label::new(Some("No open windows"));
-        row.set_child(Some(&no_window_label));
-        row.set_selectable(false);
-        listbox.append(&row);
+
+    let mut prev_workspace_id = None;
+    let mut workspace_index = 1;
+
+    for win in switchable_windows.iter() {
+        // Insert a separator if the workspace changes
+        // NOTE: Windows are sorted by workspace already
+        if prev_workspace_id != Some(win.workspace_id) {
+            let separator = gtk::Label::new(Some(&format!("󰇝 Workspace {} 󰇝", workspace_index)));
+            separator.add_css_class("separator");
+            button_row.append(&separator);
+            prev_workspace_id = Some(win.workspace_id);
+            workspace_index += 1;
+        }
+
+        let markup = if win.is_urgent {
+            // TODO: Figure out if we can use this for anything we can't do with CSS
+            // format!(
+            //     "  <span foreground='red'>_{} ({})</span>",
+            //     win.title, win.app_id
+            // )
+            format!("  *_{} ({})", win.title, win.app_id)
+        } else {
+            format!("  _{} ({})", win.title, win.app_id)
+        };
+
+        let button = gtk::Button::builder().build();
+        let label = gtk::Label::new(None);
+        label.set_markup(&markup);
+        label.set_use_underline(true);
+        label.set_xalign(0.0);
+
+        if win.is_urgent {
+            label.add_css_class("urgent");
+        }
+
+        button.set_child(Some(&label));
+
+        {
+            let win_id = win.window_id;
+            let main_window = Rc::clone(main_window);
+            button.connect_clicked(move |_| {
+                if let Ok(mut socket) = Socket::connect() {
+                    let _ = socket.send(Request::Action(Action::FocusWindow { id: win_id }));
+                }
+                main_window.close();
+            });
+        }
+
+        button_row.append(&button);
     }
-    listbox
+
+    Some(button_row)
 }
 
 pub fn show_error_dialog_and_quit(
@@ -108,39 +173,6 @@ pub fn show_error_dialog_and_quit(
     alert.choose(Some(parent), None::<&gio::Cancellable>, move |_result| {
         app_clone.quit();
     });
-}
-
-pub fn handle_listbox_key_press(
-    controller: &gtk::EventControllerKey,
-    keyval: gdk::Key,
-    switchable_windows: Rc<Vec<Switchable>>,
-    main_window: Rc<gtk::ApplicationWindow>,
-) -> glib::Propagation {
-    use niri_ipc::socket::Socket;
-    use niri_ipc::{Action, Request};
-    match keyval {
-        gdk::Key::Return => {
-            if let Some(widget) = controller.widget()
-                && let Some(list_box) = widget.downcast_ref::<gtk::ListBox>()
-                && let Some(row) = list_box.selected_row()
-            {
-                let idx = row.index() as usize;
-                if let Some(win) = switchable_windows.get(idx) {
-                    if let Ok(mut my_socket) = Socket::connect() {
-                        let _ = my_socket
-                            .send(Request::Action(Action::FocusWindow { id: win.window_id }));
-                    }
-                    main_window.close();
-                }
-            }
-            glib::Propagation::Stop
-        }
-        gdk::Key::Escape => {
-            main_window.close();
-            glib::Propagation::Stop
-        }
-        _ => glib::Propagation::Proceed,
-    }
 }
 
 pub fn on_activate(app: &gtk::Application) {
@@ -167,41 +199,20 @@ pub fn on_activate(app: &gtk::Application) {
     };
 
     let switchable_windows_rc = Rc::new(windows);
-    let listbox = create_window_listbox(&switchable_windows_rc);
 
-    // Key controller for Enter/Escape
-    let key_controller = gtk::EventControllerKey::new();
-    let switchable_windows_rc_clone = switchable_windows_rc.clone();
-    let main_window_rc_clone = main_window_rc.clone();
-    key_controller.connect_key_pressed(move |controller, keyval, _, _| {
-        handle_listbox_key_press(
-            controller,
-            keyval,
-            switchable_windows_rc_clone.clone(),
-            main_window_rc_clone.clone(),
-        )
-    });
-    listbox.add_controller(key_controller);
+    let container = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .build();
+    let custom_row_opt = create_buttons(&switchable_windows_rc, &main_window_rc);
+    if let Some(custom_row) = custom_row_opt {
+        container.append(&custom_row);
+    }
 
-    // Select first row and focus listbox
-    let listbox_clone = listbox.clone();
-    let main_window_clone = main_window_rc.clone();
-    glib::idle_add_local(move || {
-        if let Some(first_row) = listbox_clone
-            .first_child()
-            .and_then(|w| w.downcast::<gtk::ListBoxRow>().ok())
-        {
-            listbox_clone.select_row(Some(&first_row));
-        }
-        gtk::prelude::GtkWindowExt::set_focus(main_window_clone.as_ref(), Some(&listbox_clone));
-        glib::ControlFlow::Break
-    });
-
-    main_window_rc.set_child(Some(&listbox));
+    main_window_rc.set_child(Some(&container));
     main_window_rc.present();
 }
 
-pub fn run_gtk_ui() {
+pub fn run_gtk_ui() -> glib::ExitCode {
     let app = gtk::Application::builder()
         .application_id("com.github.t4k1t.niwiswi")
         .build();
@@ -216,5 +227,5 @@ pub fn run_gtk_ui() {
         );
     });
     app.connect_activate(on_activate);
-    app.run();
+    app.run()
 }

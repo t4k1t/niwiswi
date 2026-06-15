@@ -20,4 +20,6 @@ pub struct Switchable {
     pub window_id: u64,
     pub title: String,
     pub app_id: String,
+    pub workspace_id: u64,
+    pub is_urgent: bool,
 }

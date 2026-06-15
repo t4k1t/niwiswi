@@ -40,6 +40,8 @@ pub fn fetch_switchable_windows() -> Result<Vec<Switchable>, FetchError> {
             window_id: win.id,
             title: win.title.unwrap_or(String::from("")),
             app_id: win.app_id.unwrap_or(String::from("")),
+            workspace_id: win.workspace_id.unwrap_or(0),
+            is_urgent: win.is_urgent,
         })
         .collect())
 }

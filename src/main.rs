@@ -22,7 +22,7 @@ fn main() {
         );
     let matches = cmd.clone().get_matches();
 
-    let max_len_conf = env::var("NIRISWI_MAX_CHARS")
+    let max_len_conf = env::var("NIWISWI_MAX_CHARS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(DEFAULT_MAX_CHARS);
@@ -30,6 +30,7 @@ fn main() {
     if matches.get_flag("list") {
         cli::list_windows(max_len_conf);
     } else {
+        // TODO: Handle max_len_conf in GUI
         gui::run_gtk_ui();
     }
 }

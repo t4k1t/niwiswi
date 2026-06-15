@@ -49,6 +49,12 @@ pub fn list_windows(max_len_conf: usize) {
             for window in &windows {
                 let win_id = format!("{:>width$}", window.window_id, width = max_len_win_id);
                 let title = right_pad(&window.title, max_title);
+                // Prefix title with asterisk if is_urgent
+                let title = if window.is_urgent {
+                    format!("*{title}")
+                } else {
+                    title
+                };
                 let app_id = right_pad(&window.app_id, max_app_id);
 
                 println!(
