@@ -3,6 +3,7 @@ use niri_ipc::socket::Socket;
 use niri_ipc::{Request, Window};
 
 pub fn fetch_switchable_windows() -> Result<Vec<Switchable>, FetchError> {
+    // Get sorted list of windows that can be switched to
     let mut my_socket = Socket::connect().map_err(|_| FetchError::IpcUnavailable)?;
     let window_request = Request::Windows;
     let window_response = my_socket

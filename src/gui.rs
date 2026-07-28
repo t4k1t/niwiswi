@@ -1,7 +1,7 @@
 use crate::ipc::fetch_switchable_windows;
 use crate::types::{FetchError, Switchable};
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use log::warn;
 use niri_ipc::socket::Socket;
 use niri_ipc::{Action, Request};
