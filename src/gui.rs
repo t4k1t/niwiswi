@@ -121,14 +121,17 @@ pub fn create_buttons(
         }
 
         let markup = if win.is_urgent {
-            // TODO: Figure out if we can use this for anything we can't do with CSS
-            // format!(
-            //     "  <span foreground='red'>_{} ({})</span>",
-            //     win.title, win.app_id
-            // )
-            format!("  *_{} ({})", win.title, win.app_id)
+            format!(
+                "  *_{} ({})",
+                glib::markup_escape_text(&win.title),
+                glib::markup_escape_text(&win.app_id),
+            )
         } else {
-            format!("  _{} ({})", win.title, win.app_id)
+            format!(
+                "  _{} ({})",
+                glib::markup_escape_text(&win.title),
+                glib::markup_escape_text(&win.app_id),
+            )
         };
 
         let button = gtk::Button::builder().build();

@@ -1,6 +1,6 @@
 # niwiswi
 
-The *ni*ri *wi*ndow *swi*tcher.
+The **ni**ri **wi**ndow **swi**tcher.
 
 ## env
 
