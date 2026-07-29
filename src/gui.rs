@@ -22,6 +22,45 @@ label {
 }
 ";
 
+struct SearchItem {
+    search_text: String,
+    button: gtk::Button,
+    group_idx: usize,
+}
+
+fn normalize_query(query: &str) -> String {
+    query.trim().to_lowercase()
+}
+
+fn apply_filter(query: &str, search_items: &[SearchItem], separators: &[gtk::Label]) {
+    let show_all = query.is_empty();
+
+    for item in search_items {
+        item.button
+            .set_visible(show_all || item.search_text.contains(query));
+    }
+
+    for (group_idx, separator) in separators.iter().enumerate() {
+        let has_visible_button = search_items
+            .iter()
+            .any(|item| item.group_idx == group_idx && item.button.is_visible());
+        separator.set_visible(has_visible_button);
+    }
+}
+
+fn activate_first_match(query: &str, search_items: &[SearchItem]) {
+    if query.is_empty() {
+        return;
+    }
+
+    if let Some(item) = search_items
+        .iter()
+        .find(|item| item.search_text.contains(query) && item.button.is_visible())
+    {
+        item.button.emit_clicked();
+    }
+}
+
 fn load_css_provider(css_path: Option<&str>) -> gtk::CssProvider {
     let provider = gtk::CssProvider::new();
     let had_error = Rc::new(Cell::new(false));
@@ -61,7 +100,7 @@ fn load_css_provider(css_path: Option<&str>) -> gtk::CssProvider {
     provider
 }
 
-pub fn create_main_window(app: &gtk::Application) -> Rc<gtk::ApplicationWindow> {
+pub fn create_main_window(app: &gtk::Application) -> gtk::ApplicationWindow {
     let main_window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Select a Window")
@@ -69,98 +108,116 @@ pub fn create_main_window(app: &gtk::Application) -> Rc<gtk::ApplicationWindow> 
         .decorated(false)
         .build();
 
-    let window_rc = Rc::new(main_window);
-    let app_rc = Rc::new(app.clone());
+    let window = main_window;
 
     let control_key = gtk::EventControllerKey::new();
     {
-        let window_rc = Rc::clone(&window_rc);
-        let app_rc = Rc::clone(&app_rc);
+        let window = window.clone();
+        let app = app.clone();
         control_key.connect_key_pressed(move |_, key, _, _| {
             if key == gdk::Key::Escape {
-                window_rc.close();
-                app_rc.quit();
+                window.close();
+                app.quit();
             }
             glib::Propagation::Proceed
         });
     }
-    window_rc.add_controller(control_key);
-    window_rc.connect_close_request(move |_| {
-        app_rc.quit();
+    window.add_controller(control_key);
+    let app = app.clone();
+    window.connect_close_request(move |_| {
+        app.quit();
         glib::Propagation::Proceed
     });
 
-    window_rc
+    window
 }
 
-pub fn create_buttons(
-    switchable_windows: &Rc<Vec<Switchable>>,
-    main_window: &Rc<gtk::ApplicationWindow>,
-) -> Option<gtk::Box> {
+fn create_buttons(
+    switchable_windows: &[Switchable],
+    main_window: &gtk::ApplicationWindow,
+) -> (gtk::Box, Vec<SearchItem>, Vec<gtk::Label>) {
     let button_row = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .build();
+    let mut search_items: Vec<SearchItem> = Vec::new();
+    let mut separators: Vec<gtk::Label> = Vec::new();
 
     if switchable_windows.is_empty() {
         button_row.append(&gtk::Label::new(Some("No open windows")));
-        return Some(button_row);
+        return (button_row, search_items, separators);
     }
 
     let mut prev_workspace_id = None;
     let mut workspace_index = 1;
+    let mut workspace_group_idx = 0;
 
-    for win in switchable_windows.iter() {
+    for switchable_window in switchable_windows.iter() {
         // Insert a separator if the workspace changes
         // NOTE: Windows are sorted by workspace already
-        if prev_workspace_id != Some(win.workspace_id) {
+        if prev_workspace_id != Some(switchable_window.workspace_id) {
             let separator = gtk::Label::new(Some(&format!("󰇝 Workspace {} 󰇝", workspace_index)));
             separator.add_css_class("separator");
             button_row.append(&separator);
-            prev_workspace_id = Some(win.workspace_id);
+            separators.push(separator);
+            workspace_group_idx = separators.len() - 1;
+            prev_workspace_id = Some(switchable_window.workspace_id);
             workspace_index += 1;
         }
 
-        let markup = if win.is_urgent {
-            format!(
-                "  *_{} ({})",
-                glib::markup_escape_text(&win.title),
-                glib::markup_escape_text(&win.app_id),
-            )
-        } else {
-            format!(
-                "  _{} ({})",
-                glib::markup_escape_text(&win.title),
-                glib::markup_escape_text(&win.app_id),
-            )
-        };
-
-        let button = gtk::Button::builder().build();
-        let label = gtk::Label::new(None);
-        label.set_markup(&markup);
-        label.set_use_underline(true);
-        label.set_xalign(0.0);
-
-        if win.is_urgent {
-            label.add_css_class("urgent");
-        }
-
-        button.set_child(Some(&label));
-
-        {
-            let win_id = win.window_id;
-            let main_window = Rc::clone(main_window);
-            button.connect_clicked(move |_| {
-                if let Ok(mut socket) = Socket::connect() {
-                    let _ = socket.send(Request::Action(Action::FocusWindow { id: win_id }));
-                }
-                main_window.close();
-            });
-        }
+        let button = build_window_button(switchable_window, main_window);
 
         button_row.append(&button);
+        search_items.push(SearchItem {
+            search_text: format!("{} {}", switchable_window.title, switchable_window.app_id)
+                .to_lowercase(),
+            button,
+            group_idx: workspace_group_idx,
+        });
     }
 
-    Some(button_row)
+    (button_row, search_items, separators)
+}
+
+fn build_window_button(
+    switchable_window: &Switchable,
+    main_window: &gtk::ApplicationWindow,
+) -> gtk::Button {
+    let markup = if switchable_window.is_urgent {
+        format!(
+            "  *_{} ({})",
+            glib::markup_escape_text(&switchable_window.title),
+            glib::markup_escape_text(&switchable_window.app_id),
+        )
+    } else {
+        format!(
+            "  _{} ({})",
+            glib::markup_escape_text(&switchable_window.title),
+            glib::markup_escape_text(&switchable_window.app_id),
+        )
+    };
+
+    let button = gtk::Button::builder().build();
+    let label = gtk::Label::new(None);
+    label.set_markup(&markup);
+    label.set_use_underline(true);
+    label.set_xalign(0.0);
+
+    if switchable_window.is_urgent {
+        label.add_css_class("urgent");
+    }
+
+    button.set_child(Some(&label));
+
+    let window_id = switchable_window.window_id;
+    let main_window = main_window.clone();
+    button.connect_clicked(move |_| {
+        if let Ok(mut socket) = Socket::connect() {
+            let _ = socket.send(Request::Action(Action::FocusWindow { id: window_id }));
+        }
+        main_window.close();
+    });
+
+    button
 }
 
 pub fn show_error_dialog_and_quit(
@@ -178,14 +235,14 @@ pub fn show_error_dialog_and_quit(
     });
 }
 
-pub fn on_activate(app: &gtk::Application) {
-    let main_window_rc = create_main_window(app);
+pub fn on_activate(app: &gtk::Application, enable_search_bar: bool) {
+    let main_window = create_main_window(app);
 
-    let windows = match fetch_switchable_windows() {
+    let switchable_windows = match fetch_switchable_windows() {
         Err(FetchError::IpcUnavailable) => {
             show_error_dialog_and_quit(
                 app,
-                &main_window_rc,
+                &main_window,
                 "Could not connect to niri IPC. Are you running inside a niri session?",
             );
             return;
@@ -193,29 +250,55 @@ pub fn on_activate(app: &gtk::Application) {
         Err(e) => {
             show_error_dialog_and_quit(
                 app,
-                &main_window_rc,
+                &main_window,
                 &format!("Error fetching windows: {:?}", e),
             );
             return;
         }
-        Ok(windows) => windows,
+        Ok(switchable_windows) => switchable_windows,
     };
-
-    let switchable_windows_rc = Rc::new(windows);
 
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .build();
-    let custom_row_opt = create_buttons(&switchable_windows_rc, &main_window_rc);
-    if let Some(custom_row) = custom_row_opt {
-        container.append(&custom_row);
+    let (custom_row, search_items, separators) = create_buttons(&switchable_windows, &main_window);
+    let search_bar = gtk::SearchBar::builder().valign(gtk::Align::Start).build();
+    let search_entry = gtk::SearchEntry::new();
+    search_entry.set_hexpand(true);
+    search_bar.set_child(Some(&search_entry));
+    search_bar.connect_entry(&search_entry);
+
+    if enable_search_bar {
+        search_bar.set_search_mode(true);
     }
 
-    main_window_rc.set_child(Some(&container));
-    main_window_rc.present();
+    let search_items_rc = Rc::new(search_items);
+    let separators_rc = Rc::new(separators);
+    {
+        let search_items_rc = Rc::clone(&search_items_rc);
+        let separators_rc = Rc::clone(&separators_rc);
+        search_entry.connect_changed(move |search_entry| {
+            let query = normalize_query(search_entry.text().as_ref());
+            apply_filter(&query, search_items_rc.as_ref(), separators_rc.as_ref());
+        });
+    }
+
+    {
+        let search_items_rc = Rc::clone(&search_items_rc);
+        search_entry.connect_activate(move |search_entry| {
+            let query = normalize_query(search_entry.text().as_ref());
+            activate_first_match(&query, search_items_rc.as_ref());
+        });
+    }
+
+    container.append(&search_bar);
+    container.append(&custom_row);
+
+    main_window.set_child(Some(&container));
+    main_window.present();
 }
 
-pub fn run_gtk_ui() -> glib::ExitCode {
+pub fn run_gtk_ui(enable_search_bar: bool) -> glib::ExitCode {
     let app = gtk::Application::builder()
         .application_id("com.github.t4k1t.niwiswi")
         .build();
@@ -229,6 +312,6 @@ pub fn run_gtk_ui() -> glib::ExitCode {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
     });
-    app.connect_activate(on_activate);
+    app.connect_activate(move |app| on_activate(app, enable_search_bar));
     app.run()
 }
