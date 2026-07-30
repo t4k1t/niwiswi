@@ -28,6 +28,13 @@ struct SearchItem {
     group_idx: usize,
 }
 
+fn truncate(s: &str, max_chars: usize) -> &str {
+    match s.char_indices().nth(max_chars) {
+        None => s,
+        Some((idx, _)) => &s[..idx],
+    }
+}
+
 fn normalize_query(query: &str) -> String {
     query.trim().to_lowercase()
 }
@@ -135,6 +142,7 @@ pub fn create_main_window(app: &gtk::Application) -> gtk::ApplicationWindow {
 fn create_buttons(
     switchable_windows: &[Switchable],
     main_window: &gtk::ApplicationWindow,
+    max_len_conf: usize,
 ) -> (gtk::Box, Vec<SearchItem>, Vec<gtk::Label>) {
     let button_row = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -164,7 +172,7 @@ fn create_buttons(
             workspace_index += 1;
         }
 
-        let button = build_window_button(switchable_window, main_window);
+        let button = build_window_button(switchable_window, main_window, max_len_conf);
 
         button_row.append(&button);
         search_items.push(SearchItem {
@@ -181,17 +189,18 @@ fn create_buttons(
 fn build_window_button(
     switchable_window: &Switchable,
     main_window: &gtk::ApplicationWindow,
+    max_len_conf: usize,
 ) -> gtk::Button {
     let markup = if switchable_window.is_urgent {
         format!(
             "  *_{} ({})",
-            glib::markup_escape_text(&switchable_window.title),
+            glib::markup_escape_text(truncate(&switchable_window.title, max_len_conf)),
             glib::markup_escape_text(&switchable_window.app_id),
         )
     } else {
         format!(
             "  _{} ({})",
-            glib::markup_escape_text(&switchable_window.title),
+            glib::markup_escape_text(truncate(&switchable_window.title, max_len_conf)),
             glib::markup_escape_text(&switchable_window.app_id),
         )
     };
@@ -235,7 +244,7 @@ pub fn show_error_dialog_and_quit(
     });
 }
 
-pub fn on_activate(app: &gtk::Application, enable_search_bar: bool) {
+pub fn on_activate(app: &gtk::Application, enable_search_bar: bool, max_len_conf: usize) {
     let main_window = create_main_window(app);
 
     let switchable_windows = match fetch_switchable_windows() {
@@ -261,7 +270,8 @@ pub fn on_activate(app: &gtk::Application, enable_search_bar: bool) {
     let container = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .build();
-    let (custom_row, search_items, separators) = create_buttons(&switchable_windows, &main_window);
+    let (custom_row, search_items, separators) =
+        create_buttons(&switchable_windows, &main_window, max_len_conf);
     let search_bar = gtk::SearchBar::builder().valign(gtk::Align::Start).build();
     let search_entry = gtk::SearchEntry::new();
     search_entry.set_hexpand(true);
@@ -298,7 +308,7 @@ pub fn on_activate(app: &gtk::Application, enable_search_bar: bool) {
     main_window.present();
 }
 
-pub fn run_gtk_ui(enable_search_bar: bool) -> glib::ExitCode {
+pub fn run_gtk_ui(enable_search_bar: bool, max_len_conf: usize) -> glib::ExitCode {
     let app = gtk::Application::builder()
         .application_id("com.github.t4k1t.niwiswi")
         .build();
@@ -312,6 +322,6 @@ pub fn run_gtk_ui(enable_search_bar: bool) -> glib::ExitCode {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
     });
-    app.connect_activate(move |app| on_activate(app, enable_search_bar));
+    app.connect_activate(move |app| on_activate(app, enable_search_bar, max_len_conf));
     app.run()
 }

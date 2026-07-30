@@ -36,7 +36,6 @@ fn main() {
     if matches.get_flag("list") {
         cli::list_windows(max_len_conf);
     } else {
-        // TODO: Handle max_len_conf in GUI
-        gui::run_gtk_ui(enable_search_bar);
+        gui::run_gtk_ui(enable_search_bar, max_len_conf);
     }
 }
