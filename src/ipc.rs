@@ -1,4 +1,4 @@
-use crate::types::{FetchError, Switchable, WindowContainer};
+use crate::types::{FetchError, Switchable};
 use niri_ipc::socket::Socket;
 use niri_ipc::{Request, Window};
 
@@ -12,10 +12,10 @@ pub fn fetch_switchable_windows() -> Result<Vec<Switchable>, FetchError> {
 
     let mut windows: Vec<Window> = vec![];
 
-    if let Ok(resp) = &window_response {
-        let ser = serde_json::to_string(&resp).map_err(|_| FetchError::Other(()))?;
-        let des: WindowContainer = serde_json::from_str(&ser).map_err(|_| FetchError::Other(()))?;
-        windows = des.Windows;
+    if let Ok(resp) = &window_response
+        && let niri_ipc::Response::Windows(resp_windows) = resp
+    {
+        windows = resp_windows.clone();
     }
 
     // Sort windows by workspace_id first, then by pos_in_scrolling_layout (column, row), None goes last
