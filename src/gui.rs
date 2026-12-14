@@ -282,6 +282,22 @@ pub fn on_activate(app: &gtk::Application, enable_search_bar: bool, max_len_conf
         search_bar.set_search_mode(true);
     }
 
+    // Close application instead of search bar on ESC
+    {
+        let control_key = gtk::EventControllerKey::new();
+        let window = main_window.clone();
+        let app = app.clone();
+        control_key.connect_key_pressed(move |_, key, _, _| {
+            if key == gdk::Key::Escape {
+                window.close();
+                app.quit();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        search_entry.add_controller(control_key);
+    }
+
     let search_items_rc = Rc::new(search_items);
     let separators_rc = Rc::new(separators);
     {
