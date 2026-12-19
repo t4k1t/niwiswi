@@ -1,0 +1,34 @@
+box {
+    background: #282828;
+    font-family: TerminessNerdFontMono;
+}
+label {
+    padding: 4px;
+}
+.separator {
+    color: #458588;
+}
+
+.text-button {
+    border-radius: 0;
+    box-shadow: none;
+    color: #A89984;
+    background-color: #282828;
+}
+.text-button .urgent {
+    color: #CC241D;
+}
+.text-button:focus {
+    background-color: #EBDBB2;
+    color: #282828;
+}
+
+.search image {
+    color: #A89984;
+}
+.search {
+    border-radius: 0;
+    color: #A89984;
+    caret-color: #A89984;
+    border-image-source: none;
+}
