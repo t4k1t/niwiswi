@@ -9,7 +9,7 @@ repository = "https://github.com/t4k1t/niwiswi"
 readme = "README.md"
 keywords = ["wayland", "gtk4"]
 categories = ["gui"]
-exclude = [".github/*", "justfile"]
+exclude = [".github/*", "justfile", "demo/", "examples/", "release.sh"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
