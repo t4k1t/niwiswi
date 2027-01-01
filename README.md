@@ -2,7 +2,11 @@
 
 The **ni**ri **wi**ndow **swi**tcher.
 
-## usage
+![Example 'stargruv' theme](examples/themes/stargruv.css)
+
+![stargruv theme](demo/niwiswi-demo.gif)
+
+## Usage
 
 ```sh
 niwiswi
@@ -14,7 +18,7 @@ For use with a dynamic menu or fuzzy finder like `dmenu` or `fuzzel`, run *niwis
 niwiswi -l
 ```
 
-## env
+## Env
 
 - `NIWISWI_MAX_CHARS`: Character limit to truncate app ID and title at.
 - `NIWISWI_CSS`: Custom CSS file path.
