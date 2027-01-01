@@ -4,7 +4,7 @@ The **ni**ri **wi**ndow **swi**tcher.
 
 ## Themes
 
-![Example 'stargruv' theme](examples/themes/stargruv.css)
+[Example 'stargruv' theme](examples/themes/stargruv.css)
 
 ![stargruv theme](demo/niwiswi-demo.gif)
 
