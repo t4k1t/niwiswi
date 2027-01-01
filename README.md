@@ -2,9 +2,15 @@
 
 The **ni**ri **wi**ndow **swi**tcher.
 
+## Themes
+
 ![Example 'stargruv' theme](examples/themes/stargruv.css)
 
 ![stargruv theme](demo/niwiswi-demo.gif)
+
+Default GTK theme
+
+![Default GTK theme](demo/niwiswi-demo-gtk-default-light.gif)
 
 ## Usage
 
